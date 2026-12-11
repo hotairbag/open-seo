@@ -1,0 +1,21 @@
+name: Sync upstream
+
+# Keeps this fork's main merged with every-app/open-seo main, keeping the
+# self-host commits on top. Fails (and GitHub emails) on a merge conflict.
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: github.repository == 'hotairbag/open-seo'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Merge upstream main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh api -X POST "repos/${{ github.repository }}/merge-upstream" -f branch=main
