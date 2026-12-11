@@ -287,6 +287,8 @@ const resolveSelfHostAccess = (
         extraDomain: customDomain || undefined,
         emails: allowedEmails,
         managedOAuth: true,
+        // Cloudflare's 24h default signed people (and MCP clients) out daily.
+        sessionDuration: "720h",
       });
       policyAud = application.aud;
     }
