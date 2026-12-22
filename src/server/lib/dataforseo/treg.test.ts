@@ -82,4 +82,23 @@ describe("DataForSEO through treg", () => {
       dataforseoPost("/v3/backlinks/summary/live", []),
     ).rejects.toThrow("treg refused TREG_API_TOKEN");
   });
+  it("fills the task cost treg leaves out from its charge header", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockImplementation(async () =>
+          Response.json(
+            { status_code: 20000, tasks: [{ path: ["v3"], result: [] }] },
+            { headers: { "X-Treg-Cost-Micro": "24036" } },
+          ),
+        ),
+    );
+
+    const response = await dataforseoPost("/v3/backlinks/summary/live", [
+      { target: "a.com" },
+    ]);
+
+    expect(JSON.stringify(response)).toContain('"cost":0.024036');
+  });
 });

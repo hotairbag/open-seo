@@ -92,8 +92,53 @@ export function createTregDataforseoFetch(
       response.headers.get("X-Treg-Error") !== "1" ||
       !TREG_REFUSAL_STATUSES.has(response.status)
     ) {
-      return response;
+      return withTaskCosts(response);
     }
     throw await tregRefusalError(response, new URL(rawUrl).pathname);
   };
+}
+
+/**
+ * treg relays DataForSEO's body but leaves out each task's `cost`, which the
+ * billing guard (envelope.ts) requires, so every call failed with "missing
+ * billing metadata". Fill a missing `cost` from treg's own charge header
+ * (X-Treg-Cost-Micro, millionths of a USD), split across the tasks, or 0.
+ * The body is rebuilt into a new Response rather than cloned, which the
+ * Docker edition's runtime can't do.
+ */
+async function withTaskCosts(response: Response): Promise<Response> {
+  if (!response.ok) return response;
+  if (!response.headers.get("Content-Type")?.includes("json")) return response;
+  const text = await response.text();
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return new Response(text, response);
+  }
+  const tasks =
+    body &&
+    typeof body === "object" &&
+    Array.isArray((body as { tasks?: unknown }).tasks)
+      ? ((body as { tasks: unknown[] }).tasks as Record<string, unknown>[])
+      : null;
+  if (!tasks || tasks.every((task) => typeof task?.cost === "number")) {
+    return new Response(text, response);
+  }
+  const micro = Number(response.headers.get("X-Treg-Cost-Micro"));
+  const totalUsd = Number.isFinite(micro) && micro > 0 ? micro / 1_000_000 : 0;
+  const perTask = tasks.length ? totalUsd / tasks.length : 0;
+  for (const task of tasks) {
+    if (task && typeof task === "object" && typeof task.cost !== "number") {
+      task.cost = perTask;
+    }
+  }
+  const headers = new Headers(response.headers);
+  headers.delete("Content-Length");
+  headers.delete("Content-Encoding");
+  return new Response(JSON.stringify(body), {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
